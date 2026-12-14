@@ -249,8 +249,13 @@
     function parseArticleFile($fullPath)
     {
       if(!file_exists($fullPath)) return "file missing";
+      return parseArticleText(file_get_contents($fullPath));
+    }
 
-      $lines = preg_split('/\r\n|\r|\n/', file_get_contents($fullPath));
+    /* same as parseArticleFile, from an already loaded source */
+    function parseArticleText($text)
+    {
+      $lines = preg_split('/\r\n|\r|\n/', $text);
 
       $sep = -1;
       foreach($lines as $i => $l){

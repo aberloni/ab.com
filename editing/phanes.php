@@ -9,6 +9,7 @@
   $action = $_GET["action"] ?? "list";
   $file = isset($_GET["file"]) ? basename($_GET["file"]) : "";
   $message = "";
+  $changedFile = ""; // article saved by this request, always re-read
 
   if($action === "backup"){
     $tmp = tempnam(sys_get_temp_dir(), "bk");
@@ -30,7 +31,7 @@
     $postFile = basename($_POST["file"] ?? "");
 
     if($postAction === "refreshbuffer"){
-      loadPageItems($cacheFile, true);
+      @unlink($cacheFile); // everything is re-read by scanPages() below
       $message = "Liste des articles rafraîchie.";
       $action = "list";
     } else if($postAction === "uploadmedia"){
@@ -78,14 +79,13 @@
     } else if($postAction === "delete"){
       $path = $pagesDir.$postFile.".md";
       if(file_exists($path)) unlink($path);
-      @unlink($cacheFile);
       $message = "Article supprimé : ".$postFile;
       $action = "list";
     } else {
       // save the source and rebuild only this page's html
       $content = $_POST["content"] ?? "";
       file_put_contents($pagesDir.$postFile.".md", $content);
-      @unlink($cacheFile);
+      $changedFile = $postFile;
 
       ob_start();
       $status = buildArticle($postFile);
@@ -104,23 +104,74 @@
     return file_get_contents($path);
   }
 
-  // buffered article list : rescanned only when the buffer is missing or older than 1h
-  function loadPageItems($cacheFile, $force = false){
-    if(!$force && is_file($cacheFile) && (time() - filemtime($cacheFile)) < 3600){
+  // everything the UI needs to know about each .md, buffered : only new/modified files (mtime or size) are opened
+  // [ id => mtime, size, cat, title, issue (null if the header is valid), first (first line, issues only), medias [name => count] ]
+  function scanPages($pagesDir, $cacheFile, $changedFile){
+    $version = 2; // bump when the entry format changes
+    $old = [];
+    if(is_file($cacheFile)){
       $c = json_decode(file_get_contents($cacheFile), true);
-      if(is_array($c)) return $c;
+      if(is_array($c) && ($c["version"] ?? 0) === $version) $old = $c["pages"];
     }
-    $items = getItems();
-    if(!is_array($items)) $items = array();
-    usort($items, function($a, $b){ return strcmp($b["file"], $a["file"]); });
-    file_put_contents($cacheFile, json_encode($items));
-    return $items;
+
+    clearstatcache();
+    $pages = []; $dirty = false;
+    foreach(is_dir($pagesDir) ? scandir($pagesDir) : [] as $f){
+      if(strcasecmp(pathinfo($f, PATHINFO_EXTENSION), "md") !== 0) continue;
+      $id = pathinfo($f, PATHINFO_FILENAME);
+      $mtime = filemtime($pagesDir.$f);
+      $size = filesize($pagesDir.$f);
+
+      if($id !== $changedFile && isset($old[$id]) && $old[$id]["mtime"] === $mtime && $old[$id]["size"] === $size){
+        $pages[$id] = $old[$id];
+        continue;
+      }
+
+      $dirty = true;
+      $text = file_get_contents($pagesDir.$f);
+      $art = parseArticleText($text);
+      $valid = is_array($art);
+
+      // {{image}} and {[video]}
+      preg_match_all('/\{\{([^}]+)\}\}/', $text, $img);
+      preg_match_all('/\{\[([^\]]+)\]\}/', $text, $vid);
+
+      $pages[$id] = [
+        "mtime"  => $mtime,
+        "size"   => $size,
+        "cat"    => $valid ? $art["category"] : "",
+        "title"  => $valid ? $art["title"] : "",
+        "issue"  => $valid ? null : $art,
+        "first"  => $valid ? "" : substr(trim(explode("\n", trim($text), 2)[0]), 0, 300),
+        "medias" => array_count_values(array_map("trim", array_merge($img[1], $vid[1]))),
+      ];
+    }
+
+    if($dirty || count($pages) !== count($old)){
+      file_put_contents($cacheFile, json_encode(["version" => $version, "pages" => $pages], JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX);
+    }
+    return $pages;
   }
 
-  $items = loadPageItems($cacheFile);
-  $cacheAge = is_file($cacheFile) ? (time() - filemtime($cacheFile)) : 0;
-  $issues = function_exists("getInvalidHeaders") ? getInvalidHeaders() : array();
+  $pages = scanPages($pagesDir, $cacheFile, $changedFile);
+  $items = []; $issues = []; $mediaUsage = [];
+  foreach($pages as $id => $p){
+    // number of references to each media (warn before deleting a used one)
+    foreach($p["medias"] as $name => $n) $mediaUsage[$name] = ($mediaUsage[$name] ?? 0) + $n;
+    $id = (string)$id;
+    if(strpos($id, "#") !== false) continue; // "#" in the name = ignored article
+    if($p["issue"] !== null) $issues[$id] = $p["issue"];
+    else $items[] = ["cat" => $p["cat"], "file" => $id, "title" => $p["title"], "mtime" => $p["mtime"]];
+  }
+  usort($items, function($a, $b){ return strcmp($b["file"], $a["file"]); });
   krsort($issues); // most recent first (filenames are dates)
+
+  // both tabs : last edited on top by default, or by article date
+  $sort = ($_GET["sort"] ?? "") === "date" ? "date" : "edited";
+  if($sort === "edited"){
+    usort($items, function($a, $b){ return [$b["mtime"], $b["file"]] <=> [$a["mtime"], $a["file"]]; });
+    uksort($issues, function($a, $b) use ($pages){ return [$pages[$b]["mtime"], (string)$b] <=> [$pages[$a]["mtime"], (string)$a]; });
+  }
   $tab = ($_GET["tab"] ?? "") === "issue" ? "issue" : "published";
   // deduce the tab from the selected article when not explicitly given
   if($action === "edit" && $file !== "" && isset($issues[$file])) $tab = "issue";
@@ -130,13 +181,6 @@
     $tab = "issue";
     if($issues){ reset($issues); $file = key($issues); $action = "edit"; }
     else { $file = ""; $action = "list"; }
-  }
-
-  $sort = ($_GET["sort"] ?? "") === "date" ? "date" : "edited";
-  if($sort === "edited" && is_array($items)){
-    foreach($items as &$it){ $it["mtime"] = @filemtime($pagesDir.$it["file"].".md"); }
-    unset($it);
-    usort($items, function($a, $b){ return $b["mtime"] - $a["mtime"]; });
   }
 
   $medias = [];
@@ -153,17 +197,6 @@
       ];
     }
     usort($medias, function($a, $b){ return $b["mtime"] - $a["mtime"]; });
-  }
-
-  // number of articles referencing each media (warn before deleting a used one)
-  $mediaUsage = [];
-  if($medias){
-    $srcs = [];
-    foreach(glob($pagesDir."*.md") as $p) $srcs[] = file_get_contents($p);
-    $all = implode("\n", $srcs);
-    foreach($medias as $m){
-      $mediaUsage[$m["file"]] = substr_count($all, "{{".$m["file"]."}}") + substr_count($all, "{[".$m["file"]."]}");
-    }
   }
 
   function humanSize($b){
@@ -341,25 +374,22 @@
     </form>
     <form method="post">
       <input type="hidden" name="action" value="refreshbuffer">
-      <button type="submit" title="Buffer : <?php echo $cacheAge < 60 ? $cacheAge."s" : floor($cacheAge/60)."min"; ?>">Rafraîchir</button>
+      <button type="submit" title="Relire tous les articles">Rafraîchir</button>
     </form>
     <a class="navbtn" href="../publishing/builder.php" target="_blank">Builder</a>
   </div>
   <div style="padding:0 14px 12px;display:flex;gap:8px;align-items:center;">
     <input type="text" id="search" placeholder="Rechercher…" autocomplete="off" style="flex:1;min-width:0;">
-    <?php if($tab === "published"): ?>
-    <a class="sort-toggle" href="phanes.php?tab=published&sort=<?php echo $sort === "edited" ? "date" : "edited"; ?>" title="Trier">
+    <a class="sort-toggle" href="phanes.php?tab=<?php echo $tab; ?>&sort=<?php echo $sort === "edited" ? "date" : "edited"; ?>" title="Trier">
       <?php echo $sort === "edited" ? "↻ édité" : "▾ date"; ?>
     </a>
-    <?php endif; ?>
   </div>
 
   <?php if($tab === "issue"): ?>
   <ul id="artlist">
   <?php foreach($issues as $name => $reason):
-    $firstLine = trim((string)@file_get_contents($pagesDir.$name.".md", false, null, 0, 300));
-    $firstLine = strtok($firstLine, "\n");
-    if($firstLine === false || $firstLine === "") $firstLine = "(vide)";
+    $firstLine = $pages[$name]["first"];
+    if($firstLine === "") $firstLine = "(vide)";
   ?>
     <li data-search="<?php echo htmlspecialchars(strtolower($name." ".$firstLine." ".$reason)); ?>">
       <a href="phanes.php?tab=issue&action=edit&file=<?php echo urlencode($name); ?>" title="<?php echo htmlspecialchars($firstLine." — ".$reason); ?>">
@@ -470,7 +500,7 @@ Contenu ici...</textarea><br>
     ?>
       <div class="media-cell" title="<?php echo htmlspecialchars($m["file"])." — ".humanSize($m["size"]); ?>" onclick="insertMedia('<?php echo $jsName; ?>', <?php echo $isVideo ? "true" : "false"; ?>)">
         <?php if($m["img"]): ?>
-          <img src="../articles/medias/<?php echo rawurlencode($m["file"]); ?>" loading="lazy" alt="">
+          <img data-src="../articles/medias/<?php echo rawurlencode($m["file"]); ?>" loading="lazy" alt="">
         <?php else: ?>
           <div class="ph"><?php echo htmlspecialchars($m["ext"]); ?></div>
         <?php endif; ?>
@@ -502,6 +532,11 @@ Contenu ici...</textarea><br>
 function toggleCatalog(force){
   var c = document.getElementById("catalog"), b = document.getElementById("catalogBackdrop");
   var open = force === undefined ? !c.classList.contains("open") : force;
+  // thumbnails are only requested once the catalog is opened
+  if(open) c.querySelectorAll("img[data-src]").forEach(function(img){
+    img.src = img.dataset.src;
+    img.removeAttribute("data-src");
+  });
   c.classList.toggle("open", open);
   b.classList.toggle("open", open);
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-14
+
+- Phanes: faster pages; list, issues and media counts share one buffer, only new/modified .md are re-read.
+- Phanes: media catalog images load only when the panel is opened.
+- Phanes: "À corriger" tab also sorted by last edit (newest on top), with the same sort toggle as "Publiés".
+
 ## 2026-10-24
 
 - Phanes: "+ Ajouter des médias" upload button on top of the mosaic (multi-file, sanitized names, no overwrite).
