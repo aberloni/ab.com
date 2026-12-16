@@ -27,7 +27,11 @@ RewriteRule ^ - [L]
 # accueil
 RewriteRule ^$ /index.html [L]
 
-# lien profond vers un article existant (/AAAA-MM-JJ ou /AAAA-MM-JJ_N) : charger la SPA
+# article ou page fixe : page complète générée par le builder (SPA + balises de partage)
+RewriteCond %{DOCUMENT_ROOT}/articles/pages/$1.html -f
+RewriteRule ^(\d{4}-\d{2}-\d{2}(?:_\d+)?|[a-z][a-z0-9_-]*)/?$ /articles/pages/$1.html [L]
+
+# sinon (page pas encore générée), lien profond vers un article existant (/AAAA-MM-JJ ou /AAAA-MM-JJ_N) : charger la SPA
 RewriteCond %{DOCUMENT_ROOT}/articles/$1.html -f
 RewriteRule ^(\d{4}-\d{2}-\d{2}(?:_\d+)?)/?$ /index.html [QSA,L]
 

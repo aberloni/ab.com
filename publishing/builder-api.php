@@ -3,6 +3,7 @@
     //error_reporting(E_ALL);
 
     include(ROOT."plugins/Parsedown.php");
+    include(ROOT."publishing/share-api.php");
 
     // ///////////// CONST
 
@@ -28,6 +29,20 @@
     {
         $art = parseArticleFile(ROOT."editing/pages/".$id.".md");
         return is_array($art) && $art["category"] === hiddenCategory();
+    }
+
+    /// articles/build.md = timestamp of the last content build (YYYY-MM-DD_HH-mm), lives next to the built content
+    /// (version.md = last code modification, set by bump.ps1 ; both are displayed by js-index.js)
+    function stampBuild()
+    {
+        $now = new DateTime("now", new DateTimeZone("Europe/Paris"));
+        file_put_contents(ROOT."articles/build.md", $now->format("Y-m-d_H-i").PHP_EOL);
+    }
+
+    /// content of a stamp file, "?" if missing
+    function readStamp($path)
+    {
+        return is_file(ROOT.$path) ? trim(file_get_contents(ROOT.$path)) : "?";
     }
 
     /// regenerate index.html (homepage), returns ["status"=>"créé|mis à jour|inchangé", "count"=>n]
@@ -146,10 +161,7 @@
         if(file_exists($watermarkFile)){
             $output .= trim(file_get_contents($watermarkFile));
         }
-        $versionFile = ROOT."version.md";
-        if(file_exists($versionFile)){
-            $output .= '<span id="watermark-version">v'.htmlspecialchars(trim(file_get_contents($versionFile))).'</span>';
-        }
+        $output .= '<span id="watermark-version"></span>'; // filled by js-index.js
 
           //OVERLAY
         $output .= PHP_EOL.PHP_EOL;

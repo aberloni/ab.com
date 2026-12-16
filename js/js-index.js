@@ -36,6 +36,13 @@ $(function(){
   //default view : only articles from the last 6 months
   applyDefaultView();
 
+  //watermark stamps : last code modification (bump.ps1) + last content build (builder/phanes)
+  var $stamps = $("#watermark-version").empty();
+  $.each({"code":"version.md", "content":"articles/build.md"}, function(label, url){
+    var $line = $("<div></div>").appendTo($stamps);
+    $.ajax({url:url, dataType:"text", cache:false}).done(function(stamp){ $line.text(label+" "+stamp.trim()); });
+  });
+
   //local dev only : quick links to the builder + editor + live site
   if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
     $('<a id="build-link" href="publishing/builder.php">build</a>').appendTo("body");

@@ -63,6 +63,15 @@ is deleted), and they're left out of the homepage list and the RSS feed.
 This same fragment is reused verbatim inside each RSS `<item><description>`
 (`recreateXmlFile()` in `publishing/xml-api.php`).
 
+## Full pages (social preview)
+
+`articles/<id>.html` is only a fragment. `buildPage()` in `publishing/share-api.php`
+also writes `articles/pages/<id>.html`: a copy of `index.html` with the article's
+title, first sentence and first image as `og:` tags. `.htaccess` serves it on `/<id>`.
+
+Each page embeds the homepage, so `buildPages()` regenerates all of them whenever
+`index.html` is rebuilt (builder, or Phanes reindex).
+
 ## Shortcodes (post-Parsedown)
 
 Applied by `solveSpecificPatternsOnLine($html, $date)`. They operate on the

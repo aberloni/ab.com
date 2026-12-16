@@ -34,14 +34,15 @@
 <a id="home-link" href="/">← homepage</a>
 
 <?php
-    $version = is_file(ROOT."version.md") ? trim(file_get_contents(ROOT."version.md")) : "?";
-    echo '<div class="summary">Phanes <b>v'.htmlspecialchars($version).'</b></div>';
-
     $indexResult = generateIndex();
     echo '<h1>index.html</h1>';
     echo '<div class="summary">'.$indexResult["count"]." articles — index.html : ".$indexResult["status"].'</div>';
 
     generateArticles();
+
+    stampBuild();
+    echo '<h1>Versions</h1>';
+    echo '<div class="summary">code <b>'.htmlspecialchars(readStamp("version.md")).'</b> — content <b>'.htmlspecialchars(readStamp("articles/build.md")).'</b></div>';
 ?>
 
 </body>
@@ -89,6 +90,10 @@
         echo "<span class='muted'>".$unchangedCount." inchangés (ignorés)</span>";
         if(count($removed) > 0) echo " — <span class='error'>".count($removed)." html supprimés (header invalide)</span>";
         echo '</div>';
+
+        // full pages (index.html + social preview tags), once every article is built
+        $pages = buildPages();
+        echo '<div class="summary">articles/pages/ : '.$pages["count"].' pages, <b>'.$pages["updated"].'</b> créées ou mises à jour</div>';
 
         if(count($hiddenItems) > 0){
             $names = array_map(function($it){ return $it["file"]; }, $hiddenItems);

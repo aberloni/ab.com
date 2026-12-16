@@ -71,6 +71,8 @@
       }
     } else if($postAction === "reindex"){
       $indexResult = generateIndex();
+      buildPages(); // each article page embeds index.html
+      stampBuild();
       $message = "index.html : ".$indexResult["status"]." (".$indexResult["count"]." articles).";
       $file = $postFile;
       $action = ($file !== "") ? "edit" : "list";
@@ -89,6 +91,8 @@
 
       ob_start();
       $status = buildArticle($postFile);
+      buildPage($postFile);
+      stampBuild();
       ob_end_clean();
 
       $statusLabel = ["created"=>"créée", "updated"=>"mise à jour", "unchanged"=>"inchangée"][$status];
