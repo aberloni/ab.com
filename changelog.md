@@ -4,6 +4,7 @@
 
 - Two stamps (YYYY-MM-DD_HH-mm) in the watermark: version.md = last code change (bump.ps1), articles/build.md = last content build (auto).
 - Articles: social link preview (title, first sentence, first image) baked by the builder in articles/pages/*.html, served on article urls.
+- Social preview: a heading written as a full sentence now counts as the first sentence.
 
 ## 2026-12-14
 

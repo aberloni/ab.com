@@ -75,10 +75,13 @@
     return preg_replace_callback($pattern, function() use ($by){ return $by; }, $str, 1);
   }
 
-  /* first sentence of the text ; code, videos and bare urls are ignored, headings only used if there is nothing else */
+  /* first sentence of the text ; code, videos and bare urls are ignored,
+     headings too unless they are written as a sentence (ends with . ! ? …) or there is nothing else */
   function share_firstSentence($html){
     $html = preg_replace('/<(pre|video|script|style|iframe)\b.*?<\/\1>/s', "\n", $html);
-    $noHeadings = preg_replace('/<(h[1-6])\b.*?<\/\1>/s', "\n", $html);
+    $noHeadings = preg_replace_callback('/<(h[1-6])\b.*?<\/\1>/s', function($m){
+      return preg_match('/[.!?…]["”»\s]*$/u', share_text($m[0])) ? $m[0] : "\n";
+    }, $html);
 
     foreach([$noHeadings, $html] as $source){
       $source = preg_replace('/<br\b[^>]*>|<\/(p|li|div|h[1-6]|td|th|blockquote)>/', "\n", $source);
